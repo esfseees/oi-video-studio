@@ -1,0 +1,21 @@
+extends: ./electron-builder.base.yml
+artifactName: ${productName}-v${version}-macos-${arch}.${ext}
+mac:
+  category: public.app-category.education
+  icon: desktop/icon.icns
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  extendInfo:
+    CFBundleDisplayName: 信奥讲解视频工坊
+  extraResources:
+    - from: vendor/ffmpeg/mac/ffmpeg
+      to: ffmpeg/ffmpeg
+dmg:
+  title: 信奥讲解视频工坊 ${version}

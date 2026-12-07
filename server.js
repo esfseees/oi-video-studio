@@ -1,10 +1,11 @@
-// OI Video Studio — local web server (no framework). Start: node server.js   then open http://127.0.0.1:5178
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+// OI Video Studio — local API server (no framework). Used by the Electron client in-process,
+// and by `node server.js` for command line development (http://127.0.0.1:5178).
+const http = require('http'), fs = require('fs'), path = require('path');
 if (process.platform !== 'win32') process.env.PATH = ['/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(path.delimiter);
 const llm = require('./lib/llm');
 const P = require('./lib/pipeline');
 
-const PORT = Number(process.env.PORT || 5178), HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 5178), HOST = '127.0.0.1';
 const PUBLIC = path.join(__dirname, 'public'), CFG_FILE = path.join(P.DATA, 'config.json');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.srt': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.ico': 'image/x-icon' };
@@ -20,27 +21,6 @@ function publicCfg() {
   const c = readCfg(), out = { active: c.active, providers: {} };
   for (const p of llm.PROVIDERS) { const s = (c.providers || {})[p.id] || {}; out.providers[p.id] = { baseUrl: s.baseUrl || p.baseUrl, model: s.model || p.models[0] || '', hasKey: !!s.apiKey, keyTail: s.apiKey ? s.apiKey.slice(-4) : '' }; }
   return out;
-}
-
-// ---------- access password (needed whenever other computers can reach this server) ----------
-const ACCESS = process.env.ACCESS_PASSWORD || '', LOOPBACK = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
-if (!LOOPBACK && !ACCESS) { console.error('为了安全，开放给其他电脑访问时必须设置访问密码（环境变量 ACCESS_PASSWORD）。'); process.exit(1); }
-const TOKEN = ACCESS ? crypto.createHmac('sha256', ACCESS).update('oi-video-studio-session').digest('hex') : '';
-const sha = v => crypto.createHash('sha256').update(String(v)).digest();
-const authed = req => !ACCESS || (req.headers.cookie || '').split(/;\s*/).includes('oivs=' + TOKEN);
-const fails = new Map();                                    // ip -> [timestamps] of wrong passwords
-async function login(req, res) {
-  const ip = req.socket.remoteAddress || '', now = Date.now(), list = (fails.get(ip) || []).filter(x => now - x < 600000);
-  if (list.length >= 10) return send(res, 429, { error: '密码错误次数太多，请 10 分钟后再试' });
-  const b = await readBody(req, 4096);
-  if (ACCESS && crypto.timingSafeEqual(sha(b.password), sha(ACCESS))) {
-    fails.delete(ip);
-    res.writeHead(200, { 'content-type': MIME['.json'], 'set-cookie': `oivs=${TOKEN}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000` });
-    return res.end(JSON.stringify({ ok: true }));
-  }
-  list.push(now); fails.set(ip, list);
-  await new Promise(r => setTimeout(r, 800));
-  send(res, 401, { error: '访问密码不对' });
 }
 
 // ---------- helpers ----------
@@ -138,12 +118,6 @@ const server = http.createServer(async (req, res) => {
       let oh = ''; try { oh = new URL(req.headers.origin).host; } catch (e) { /* bad origin */ }
       if (oh !== req.headers.host) return send(res, 403, { error: '跨站请求被拒绝' });
     }
-    if (url.pathname === '/api/login' && req.method === 'POST') return await login(req, res);
-    if (!authed(req) && url.pathname !== '/char/xiaotuling') {
-      if (url.pathname.startsWith('/api/')) return send(res, 401, { error: '请先输入访问密码', needLogin: true });
-      if (req.method === 'GET' && !path.extname(url.pathname)) return sendFile(req, res, path.join(PUBLIC, 'login.html'), { 'cache-control': 'no-store' });
-      res.writeHead(401); return res.end();
-    }
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     const seg = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (seg[0] === 'media' && /^[\w-]+$/.test(seg[1] || '') && ['video.mp4', 'subtitles.srt', 'cover.jpg', 'storyboard.json'].includes(seg[2])) {
@@ -164,12 +138,34 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-P.recoverOnStart();
-server.on('error', e => {
-  console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用：网站可能已经在运行，直接打开 http://127.0.0.1:${PORT} 即可。` : '网站启动失败：' + e.message);
-  process.exit(e.code === 'EADDRINUSE' ? 3 : 1);
-});
-server.listen(PORT, HOST, () => {
-  console.log(`信奥讲解视频工坊已启动： http://${LOOPBACK ? HOST : 'localhost'}:${PORT}` + (ACCESS ? '（已开启访问密码）' : ''));
-  if (process.send) process.send('ready');
-});
+let recovered = false;
+
+// Start listening; port 0 lets the kernel pick a free port (used by the Electron client).
+function start(opts = {}) {
+  const port = opts.port != null ? opts.port : PORT;
+  const host = opts.host || HOST;
+  if (server.listening) return Promise.resolve(server.address().port);
+  if (!recovered) { recovered = true; P.recoverOnStart(); }
+  return new Promise((resolve, reject) => {
+    const onError = e => { server.off('listening', onListening); reject(e); };
+    const onListening = () => {
+      server.off('error', onError);
+      const actual = server.address().port;
+      console.log(`信奥讲解视频工坊已启动： http://${host}:${actual}`);
+      if (process.send) process.send('ready');
+      resolve(actual);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, host);
+  });
+}
+
+module.exports = { start, server };
+
+if (require.main === module) {
+  start().catch(e => {
+    console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用：网站可能已经在运行。` : '网站启动失败：' + e.message);
+    process.exit(e.code === 'EADDRINUSE' ? 3 : 1);
+  });
+}

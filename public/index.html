@@ -6,6 +6,13 @@
 <title>信奥讲解视频工坊</title>
 <link rel="icon" href="/char/xiaotuling">
 <link rel="stylesheet" href="style.css">
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    document.documentElement.dataset.platform = q.get('platform') || '';
+    document.documentElement.dataset.glass = q.get('glass') || '0';
+  })();
+</script>
 </head>
 <body>
 <header class="top">

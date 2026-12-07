@@ -1,0 +1,43 @@
+# 模板：需要自动构建 Windows 包时，把本文件复制到 .github/workflows/build-desktop.yml 提交即可。
+# 注意：推送 .github/workflows 需要带 workflow 权限的 GitHub 令牌。
+
+name: Build Windows client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare ffmpeg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force vendor/ffmpeg/win | Out-Null
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
+          $exe = Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $exe.FullName vendor/ffmpeg/win/ffmpeg.exe
+      - run: npm run pack:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist/*-windows-x64-setup.exe
+            dist/*-windows-x64.zip
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*-windows-x64-setup.exe
+            dist/*-windows-x64.zip

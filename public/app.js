@@ -5,7 +5,6 @@ let ST = null, curId = null, pollT = null, imgData = null, selChar = 'xiaotuling
 async function api(url, method, body) {
   const r = await fetch(url, { method: method || 'GET', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) { /* empty */ }
-  if (r.status === 401 && j.needLogin) { location.reload(); throw new Error(j.error); }
   if (!r.ok || j.error) throw new Error(j.error || '请求失败（' + r.status + '）');
   return j;
 }

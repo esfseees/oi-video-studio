@@ -1,17 +1,25 @@
 {
   "name": "oi-video-studio",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
-  "description": "信奥题目动画讲解视频生成网站",
+  "description": "信奥题目动画讲解视频生成客户端",
   "scripts": {
-    "start": "node scripts/start.js",
-    "lan": "node scripts/start.js --lan",
-    "server": "node server.js"
-  },
-  "dependencies": {
-    "playwright-core": "^1.49.0"
+    "start": "electron .",
+    "dev": "electron . --devtools",
+    "server": "node server.js",
+    "selftest": "node scripts/selftest.js",
+    "selftest:app": "electron . --self-test",
+    "vendor": "node scripts/vendor-ffmpeg.js",
+    "pack:mac": "electron-builder --mac --config electron-builder.mac.yml",
+    "pack:win": "electron-builder --win --config electron-builder.win.yml"
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "main.js",
+  "author": "xiaotuling"
 }

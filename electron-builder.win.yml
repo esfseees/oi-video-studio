@@ -1,0 +1,24 @@
+extends: ./electron-builder.base.yml
+artifactName: ${productName}-v${version}-windows-${arch}.${ext}
+win:
+  icon: desktop/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  extraResources:
+    - from: vendor/ffmpeg/win/ffmpeg.exe
+      to: ffmpeg/ffmpeg.exe
+nsis:
+  artifactName: ${productName}-v${version}-windows-${arch}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 信奥讲解视频工坊
+  uninstallDisplayName: 信奥讲解视频工坊 ${version}
+  installerIcon: desktop/icon.ico
+  uninstallerIcon: desktop/icon.ico
+  installerHeaderIcon: desktop/icon.ico

@@ -1,0 +1,19 @@
+appId: com.xiaotuling.oi-video-studio
+productName: OIVideoStudio
+copyright: Copyright © 2026 xiaotuling
+directories:
+  output: dist
+  buildResources: desktop
+asar: false
+npmRebuild: false
+afterPack: scripts/after-pack.js
+files:
+  - main.js
+  - server.js
+  - package.json
+  - "lib/**/*"
+  - "public/**/*"
+  - "player/**/*"
+  - "builtin/**/*"
+  - "scripts/electron-selftest.js"
+  - "scripts/selftest.js"
