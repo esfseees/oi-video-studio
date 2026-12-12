@@ -1,0 +1,120 @@
+name: Build desktop installers
+
+on:
+  push:
+    branches: [electron-client]
+    paths:
+      - .github/workflows/build-desktop.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            build: pack:mac
+            archive_sha: 2cdb5e66891db5b68518910faa21261a0bc959dc043a041a94d0b52e6bbd378b
+            member: OIVideoStudio.app/Contents/Resources/ffmpeg/ffmpeg
+            binary: vendor/ffmpeg/mac/ffmpeg
+            binary_sha: 591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e
+            suffix: .dmg
+          - runner: windows-2025
+            platform: windows-x64
+            build: pack:win
+            archive_sha: 2a57593443810cbdd51ee7798c8ac475c121ac72736075b7d581bf70d50c3499
+            member: resources/ffmpeg/ffmpeg.exe
+            binary: vendor/ffmpeg/win/ffmpeg.exe
+            binary_sha: c8abc49e7be62dde8e12972af373959e0076a7b8dc8040eb45978e0608f8781e
+            suffix: -setup.exe
+    env:
+      VERSION: 0.4.0-rc.1
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      OIVS_DISABLE_GPU: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-fund --no-audit
+      - name: Get verified FFmpeg from the previous release
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'runtime.zip'
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.3.0/OIVideoStudio-v0.3.0-${{ matrix.platform }}.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 3
+          if ((Get-FileHash $archive).Hash -ne '${{ matrix.archive_sha }}') { throw 'Archive checksum mismatch' }
+          $binary = Join-Path $env:GITHUB_WORKSPACE '${{ matrix.binary }}'
+          [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($binary)) | Out-Null
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $entry = $zip.GetEntry('${{ matrix.member }}')
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $binary, $true)
+          } finally { $zip.Dispose() }
+          if ((Get-FileHash $binary).Hash -ne '${{ matrix.binary_sha }}') { throw 'FFmpeg checksum mismatch' }
+          if ($IsMacOS) { chmod +x $binary }
+          & $binary -version
+          "OIVS_FFMPEG=$binary" >> $env:GITHUB_ENV
+      - run: npm test
+      - run: npm run selftest
+      - name: Package application
+        shell: bash
+        run: npm run ${{ matrix.build }} -- --publish never --config.extraMetadata.version="$VERSION"
+      - name: Verify installed macOS application
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          dmg="dist/OIVideoStudio-v$VERSION-macos-arm64.dmg"
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/installer"
+          mkdir -p "$mount"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/OIVideoStudio.app"
+          codesign --verify --deep --strict "$app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+          unset OIVS_FFMPEG
+          test -x "$app/Contents/Resources/ffmpeg/ffmpeg"
+          "$app/Contents/MacOS/OIVideoStudio" --self-test
+      - name: Verify installed Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = "dist/OIVideoStudio-v$env:VERSION-windows-x64-setup.exe"
+          $target = Join-Path $env:RUNNER_TEMP 'studio-test'
+          $install = Start-Process -FilePath $setup -ArgumentList "/S /D=$target" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Setup failed: $($install.ExitCode)" }
+          $manifest = Get-Content "$target/resources/app/package.json" -Raw | ConvertFrom-Json
+          if ($manifest.version -ne $env:VERSION) { throw 'Installed version mismatch' }
+          if (!(Test-Path "$target/resources/ffmpeg/ffmpeg.exe")) { throw 'Missing bundled FFmpeg' }
+          Remove-Item Env:OIVS_FFMPEG
+          $check = Start-Process -FilePath "$target/OIVideoStudio.exe" -ArgumentList '--self-test' -PassThru -Wait -NoNewWindow
+          if ($check.ExitCode -ne 0) { throw "Self-test failed: $($check.ExitCode)" }
+      - name: Collect installer and checksum
+        shell: pwsh
+        run: |
+          $name = "OIVideoStudio-v$env:VERSION-${{ matrix.platform }}${{ matrix.suffix }}"
+          $hash = (Get-FileHash "dist/$name").Hash.ToLowerInvariant()
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          Copy-Item "dist/$name" artifacts
+          "$hash  $name" | Set-Content -Encoding ascii "artifacts/$name.sha256"
+          "$env:GITHUB_SHA $name $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OIVideoStudio-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
