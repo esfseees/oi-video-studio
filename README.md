@@ -4,12 +4,12 @@
 
 ## 一、下载与安装
 
-此处列出的是原版安装包。要使用本分支的随题角色和卡通算法镜头，请按下方「开发」从源码运行，或使用由本分支构建的客户端。
+v0.4.0 安装包已包含随题角色和卡通算法镜头；v0.3.0 及更早的安装包没有这些功能。
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS（Apple Silicon，macOS 13 及以上） | `OIVideoStudio-v0.3.0-macos-arm64.dmg` |
-| Windows（64 位，Windows 10/11） | `OIVideoStudio-v0.3.0-windows-x64-setup.exe` |
+| macOS（Apple Silicon，macOS 13 及以上） | `OIVideoStudio-v0.4.0-macos-arm64.dmg` |
+| Windows（64 位，Windows 10/11） | `OIVideoStudio-v0.4.0-windows-x64-setup.exe` |
 
 - macOS：打开 dmg，把「OIVideoStudio」拖进「应用程序」。应用没有 Apple 公证，第一次打开如果提示“无法验证开发者”，请右键点应用 →「打开」，或在「系统设置 → 隐私与安全性」里选「仍要打开」。
 - Windows：运行 setup.exe。没有代码签名，SmartScreen 可能提示“未知发布者”，点「更多信息」→「仍要运行」。

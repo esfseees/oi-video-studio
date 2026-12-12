@@ -2,7 +2,7 @@ name: Build desktop installers
 
 on:
   push:
-    branches: [electron-client]
+    branches: [electron-client, esfseees/upload-and-package-installers]
     paths:
       - .github/workflows/build-desktop.yml
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
             binary_sha: c8abc49e7be62dde8e12972af373959e0076a7b8dc8040eb45978e0608f8781e
             suffix: -setup.exe
     env:
-      VERSION: 0.4.0-rc.1
+      VERSION: 0.4.0
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       OIVS_DISABLE_GPU: '1'
     steps:
@@ -102,15 +102,20 @@ jobs:
           Remove-Item Env:OIVS_FFMPEG
           $check = Start-Process -FilePath "$target/OIVideoStudio.exe" -ArgumentList '--self-test' -PassThru -Wait -NoNewWindow
           if ($check.ExitCode -ne 0) { throw "Self-test failed: $($check.ExitCode)" }
-      - name: Collect installer and checksum
+      - name: Collect installers and checksums
         shell: pwsh
         run: |
-          $name = "OIVideoStudio-v$env:VERSION-${{ matrix.platform }}${{ matrix.suffix }}"
-          $hash = (Get-FileHash "dist/$name").Hash.ToLowerInvariant()
           New-Item -ItemType Directory -Path artifacts | Out-Null
-          Copy-Item "dist/$name" artifacts
-          "$hash  $name" | Set-Content -Encoding ascii "artifacts/$name.sha256"
-          "$env:GITHUB_SHA $name $hash" >> $env:GITHUB_STEP_SUMMARY
+          $names = @(
+            "OIVideoStudio-v$env:VERSION-${{ matrix.platform }}${{ matrix.suffix }}",
+            "OIVideoStudio-v$env:VERSION-${{ matrix.platform }}.zip"
+          )
+          foreach ($name in $names) {
+            $hash = (Get-FileHash "dist/$name").Hash.ToLowerInvariant()
+            Copy-Item "dist/$name" artifacts
+            "$hash  $name" | Set-Content -Encoding ascii "artifacts/$name.sha256"
+            "$env:GITHUB_SHA $name $hash" >> $env:GITHUB_STEP_SUMMARY
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: OIVideoStudio-${{ matrix.platform }}
