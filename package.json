@@ -7,6 +7,7 @@
     "start": "electron .",
     "dev": "electron . --devtools",
     "server": "node server.js",
+    "test": "node --test scripts/classroom-test.js scripts/classroom-api-test.js scripts/cast-test.js scripts/sequence-views-test.js scripts/graph-views-test.js",
     "selftest": "node scripts/selftest.js",
     "selftest:app": "electron . --self-test",
     "vendor": "node scripts/vendor-ffmpeg.js",

@@ -1,6 +1,6 @@
 // 信奥讲解视频工坊 — page logic (no framework)
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-let ST = null, curId = null, pollT = null, imgData = null, selChar = 'xiaotuling', curDetail = null;
+let ST = null, curId = null, pollT = null, imgData = null, selChar = 'auto', curDetail = null;
 
 async function api(url, method, body) {
   const r = await fetch(url, { method: method || 'GET', headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -19,7 +19,7 @@ async function load() {
   ST = await api('/api/state');
   $('#voice').innerHTML = ST.voices.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('');
   $('#age').innerHTML = Array.from({ length: 11 }, (_, i) => i + 8).map(a => `<option value="${a}"${a === 12 ? ' selected' : ''}>${a} 周岁</option>`).join('');
-  renderChars(); renderChip(); renderHistory(ST.jobs);
+  renderChars(); renderChip(); renderHistory(ST.jobs); showDemoName();
   const running = ST.jobs.find(j => j.status === 'running' || j.status === 'queued');
   if (running) watch(running.id);
 }
@@ -65,8 +65,9 @@ $('#code').addEventListener('keydown', e => {                 // Tab inserts spa
 
 // ---------- characters ----------
 function renderChars() {
-  if (!ST.characters.some(c => c.id === selChar)) selChar = ST.characters[0].id;
-  $('#chars').innerHTML = ST.characters.map(c => `<div class="char${c.id === selChar ? ' on' : ''}" data-id="${c.id}"><img src="${c.url}" alt=""><span>${esc(c.name)}</span>${c.builtin ? '' : '<button class="x" title="删除这个角色">×</button>'}</div>`).join('')
+  const choices = [{ id:'auto', name:'按题生成', builtin:true, url:'cast.png' }, ...ST.characters];
+  if (!choices.some(c => c.id === selChar)) selChar = 'auto';
+  $('#chars').innerHTML = choices.map(c => `<div class="char${c.id === selChar ? ' on' : ''}" data-id="${c.id}"><img src="${c.url}" alt=""><span>${esc(c.name)}</span>${c.builtin ? '' : '<button class="x" title="删除这个角色">×</button>'}</div>`).join('')
     + '<div class="char add" id="charAdd"><div><i>＋</i>上传角色图片</div></div>';
   $$('#chars .char[data-id]').forEach(el => {
     el.onclick = () => { selChar = el.dataset.id; renderChars(); };
@@ -100,20 +101,29 @@ async function submit(body) {
   catch (e) { msg($('#formMsg'), e.message, 'bad'); $('#btnGen').disabled = $('#btnDemo').disabled = false; if (/配置 AI 模型/.test(e.message)) openSettings(); }
 }
 $('#btnGen').onclick = () => submit(formBody());
+function showDemoName() {
+  $('#btnDemo').textContent = $('#theme').value === 'classroom' ? '试做示例 · 饼干装袋' : '试做示例 · 排队接水';
+}
+$('#theme').onchange = showDemoName;
 $('#btnDemo').onclick = () => {
-  $('#problemText').value = ST.demo.problem; $('#code').value = ST.demo.code; $('#lang').value = 'cpp'; markTabs();
+  const demo = $('#theme').value === 'classroom' ? ST.classroom : ST.demo;
+  if (!$('#problemText').value && !$('#code').value && !imgData && !$('#problemUrl').value) {
+    $('#problemText').value = demo.problem; $('#code').value = demo.code; $('#lang').value = 'cpp'; markTabs();
+  }
   submit({ demo: true, characterId: selChar, voiceId: $('#voice').value, theme: $('#theme').value });
 };
 $('#btnRerender').onclick = () => {
   if (!curDetail) return;
   const inp = curDetail.job.input;
-  submit({ storyboard: $('#sbEdit').value, code: curDetail.code, lang: inp.lang, characterId: selChar, voiceId: $('#voice').value, theme: $('#theme').value, age: inp.age, minutes: inp.minutes });
+  submit({ storyboard: $('#sbEdit').value, code: curDetail.code, problemText: curDetail.problem, lang: inp.lang, characterId: selChar, voiceId: $('#voice').value, theme: inp.theme === 'classroom' ? 'classroom' : $('#theme').value, age: inp.age, minutes: inp.minutes });
 };
 
 // ---------- job progress / result ----------
-function watch(id) { curId = id; clearTimeout(pollT); $('#jobPanel').hidden = false; $('#result').hidden = true; $('#jobErr').hidden = true; $('#player').removeAttribute('src'); poll(); }
+function watch(id) { curId = id; curDetail = null; clearTimeout(pollT); $('#jobPanel').hidden = false; $('#result').hidden = true; $('#jobErr').hidden = true; $('#player').removeAttribute('src'); poll(); }
 async function poll() {
-  let j; try { j = (await api('/api/jobs/' + curId)).job; } catch (e) { return; }
+  const id = curId;
+  let j; try { j = (await api('/api/jobs/' + id)).job; } catch (e) { return; }
+  if (id !== curId || j.id !== id) return;
   showJob(j);
   if (j.status === 'queued' || j.status === 'running') pollT = setTimeout(poll, 1500);
   else { $('#btnGen').disabled = $('#btnDemo').disabled = false; renderHistory((await api('/api/jobs')).jobs); }
@@ -131,9 +141,17 @@ async function showJob(j) {
     const base = '/media/' + j.id + '/';
     $('#player').src = base + 'video.mp4'; $('#player').poster = base + 'cover.jpg';
     $('#dlVideo').href = base + 'video.mp4?dl=1'; $('#dlSrt').href = base + 'subtitles.srt?dl=1'; $('#dlSb').href = base + 'storyboard.json?dl=1';
-    $('#meta').textContent = [fmtDur(j.duration), fmtSize(j.sizeBytes), j.sentences ? j.sentences + ' 句旁白' : '', j.model ? j.model.model : (j.input.source === 'demo' ? '内置示例' : '自带分镜')].filter(Boolean).join(' · ');
+    $('#meta').textContent = [fmtDur(j.duration), fmtSize(j.sizeBytes), j.presenter, j.sentences ? j.sentences + ' 句旁白' : '', j.model ? j.model.model : (j.input.source === 'demo' ? '内置示例' : '自带分镜')].filter(Boolean).join(' · ');
     showShare(j); msg($('#shareMsg'), '');
-    try { curDetail = await api('/api/jobs/' + j.id + '/detail'); $('#sbEdit').value = curDetail.storyboard; } catch (e) { curDetail = null; }
+    try {
+      const detail = await api('/api/jobs/' + j.id + '/detail');
+      if (j.id !== curId) return;
+      curDetail = detail;
+      $('#sbEdit').value = detail.storyboard;
+      selChar = j.input.characterId || 'xiaotuling';
+      renderChars();
+      if (ST.voices.some(voice => voice.id === j.input.voiceId)) $('#voice').value = j.input.voiceId;
+    } catch (e) { if (j.id === curId) curDetail = null; }
   }
 }
 function showShare(j) {
@@ -141,11 +159,18 @@ function showShare(j) {
   $('#btnShare').textContent = j.shareUrl ? '重新上传到 NOS' : '上传到 NOS 获取分享链接'; $('#btnShare').disabled = false;
 }
 $('#btnShare').onclick = async () => {
-  if (!curId) return;
+  const id = curId;
+  if (!id || $('#result').hidden) return;
   if (!confirm('把这个视频上传到有道 NOS？\n\n上传后会生成一个链接，拿到链接的人都能观看；文件会一直保留，这个网站里无法删除。')) return;
   $('#btnShare').disabled = true; msg($('#shareMsg'), '正在上传，视频较大时需要一两分钟…');
-  try { const r = await api('/api/jobs/' + curId + '/share', 'POST', {}); showShare(r.job); msg($('#shareMsg'), '上传成功', 'good'); renderHistory((await api('/api/jobs')).jobs); }
-  catch (e) { msg($('#shareMsg'), e.message, 'bad'); $('#btnShare').disabled = false; }
+  try {
+    const result = await api('/api/jobs/' + id + '/share', 'POST', {});
+    if (id !== curId) return;
+    showShare(result.job); msg($('#shareMsg'), '上传成功', 'good'); renderHistory((await api('/api/jobs')).jobs);
+  } catch (e) {
+    if (id !== curId) return;
+    msg($('#shareMsg'), e.message, 'bad'); $('#btnShare').disabled = false;
+  }
 };
 $('#btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($('#shareUrl').value); } catch (e) { $('#shareUrl').select(); document.execCommand('copy'); }

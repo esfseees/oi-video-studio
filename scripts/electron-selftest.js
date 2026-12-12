@@ -75,6 +75,24 @@ async function run({ port, dataDir }) {
     if (size.width !== 1920 || size.height !== 1080) throw new Error(`帧尺寸是 ${size.width}x${size.height}，应为 1920x1080`);
     out.checks.render = { frames: files.length, size: size.width + 'x' + size.height, ms: Date.now() - t0, warnings: res.warnings };
 
+    const lesson = structuredClone(require('../builtin/classroom_storyboard.json'));
+    const examples = [...require('../lib/sequence-views').examples, ...require('../lib/graph-views').examples];
+    lesson.scenes.splice(-1,0,{ title: '算法镜头', steps: examples });
+    const source = fs.readFileSync(path.join(root, 'builtin', 'classroom_code.cpp'), 'utf8');
+    const { sb } = SBD.normalize(lesson, { lang: 'cpp', codeLines: source.trimEnd().split('\n').length });
+    const shots = sb.scenes.flatMap((scene, index) => scene.steps.map(step => ({ text: step.say, scene: index })));
+    const times = shots.map((shot, index) => ({ ...shot, s: index, e: index + .95, n: index + 1 }));
+    fs.writeFileSync(path.join(jobDir, 'storyboard.json'), JSON.stringify(sb));
+    fs.writeFileSync(path.join(jobDir, 'code.txt'), source);
+    fs.writeFileSync(path.join(jobDir, 'character.json'), JSON.stringify({ id:'auto', name:sb.hero.name }));
+    const count = shots.length*3;
+    fs.writeFileSync(path.join(jobDir, 'timeline.json'), JSON.stringify({ steps: times, frames: count, fps: 3, mouth: Array.from({length:count}, (_, index) => index%2) }));
+    const cartoon = await renderFrames({ jobDir, workers: 2 });
+    if (cartoon.warnings.length) throw new Error(cartoon.warnings.join('；'));
+    const final = fs.readFileSync(path.join(jobDir, 'frames', String(count-1).padStart(5, '0') + '.jpg'));
+    if (jpegSize(final).width !== 1920 || final.equals(first)) throw new Error('卡通课堂绘制异常');
+    out.checks.classroom = { shots: shots.length, frames:count, algorithms:examples.length, actor:sb.hero.role, warnings: cartoon.warnings };
+
     // Page fetching against a local page.
     const web = await serveOnce('这是一段用于自检的题目文字。'.repeat(20));
     try {

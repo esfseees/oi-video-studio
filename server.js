@@ -4,6 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 if (process.platform !== 'win32') process.env.PATH = ['/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(path.delimiter);
 const llm = require('./lib/llm');
 const P = require('./lib/pipeline');
+const { isClassroom } = require('./lib/storyboard');
 
 const PORT = Number(process.env.PORT || 5178), HOST = '127.0.0.1';
 const PUBLIC = path.join(__dirname, 'public'), CFG_FILE = path.join(P.DATA, 'config.json');
@@ -48,6 +49,10 @@ function sendFile(req, res, file, extraHeaders = {}) {
 }
 const jobView = j => ({ ...j, input: { ...j.input }, hasVideo: j.status === 'done' });
 const charView = c => ({ id: c.id, name: c.name, builtin: !!c.builtin, url: '/char/' + c.id });
+const demoFiles = prefix => ({
+  code: fs.readFileSync(path.join(__dirname, 'builtin', prefix + '_code.cpp'), 'utf8'),
+  problem: fs.readFileSync(path.join(__dirname, 'builtin', prefix + '_problem.txt'), 'utf8'),
+});
 const clampNum = (v, a, b, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };
 
 // ---------- routes ----------
@@ -55,7 +60,7 @@ async function api(req, res, url) {
   const seg = url.pathname.split('/').filter(Boolean), m = req.method;           // ['api', ...]
   if (seg[1] === 'state' && m === 'GET') {
     return send(res, 200, { providers: llm.PROVIDERS, config: publicCfg(), characters: P.listChars().map(charView), voices: P.VOICES.map(v => ({ id: v.id, name: v.name })), jobs: P.listJobs().map(jobView),
-      demo: { code: fs.readFileSync(path.join(__dirname, 'builtin', 'demo_code.cpp'), 'utf8'), problem: fs.readFileSync(path.join(__dirname, 'builtin', 'demo_problem.txt'), 'utf8') } });
+      demo: demoFiles('demo'), classroom: demoFiles('classroom') });
   }
   if (seg[1] === 'config' && m === 'POST') {
     const b = await readBody(req), c = readCfg(), pv = llm.provider(b.provider); c.providers = c.providers || {};
@@ -80,8 +85,16 @@ async function api(req, res, url) {
     if (m === 'POST' && !seg[2]) {
       const b = await readBody(req);
       let code = String(b.code || ''), problemText = String(b.problemText || ''), storyboard = null;
-      if (b.demo) { code = fs.readFileSync(path.join(__dirname, 'builtin', 'demo_code.cpp'), 'utf8'); storyboard = JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin', 'demo_storyboard.json'), 'utf8')); }
-      else if (b.storyboard) { try { storyboard = typeof b.storyboard === 'string' ? JSON.parse(b.storyboard) : b.storyboard; } catch (e) { throw new Error('分镜 JSON 格式有误：' + e.message); } }
+      if (b.demo) {
+        const prefix = b.theme === 'classroom' ? 'classroom' : 'demo';
+        ({ code, problem: problemText } = demoFiles(prefix));
+        storyboard = JSON.parse(fs.readFileSync(path.join(__dirname, 'builtin', prefix + '_storyboard.json'), 'utf8'));
+      }
+      else if (Object.hasOwn(b, 'storyboard')) {
+        try { storyboard = typeof b.storyboard === 'string' ? JSON.parse(b.storyboard) : b.storyboard; }
+        catch (e) { throw new Error('分镜 JSON 格式有误：' + e.message); }
+        if (!Array.isArray(storyboard?.scenes) || !storyboard.scenes.length) throw new Error('重绘需要包含 scenes 的完整分镜，未调用 AI。');
+      }
       if (!code.trim()) throw new Error('请填写答案代码');
       const problemUrl = String(b.problemUrl || '').trim(), problemImage = /^data:image\//.test(b.problemImage || '') ? b.problemImage : null;
       const cfg = modelCfg();
@@ -90,8 +103,13 @@ async function api(req, res, url) {
         const pv = llm.provider(cfg.provider);
         if (!cfg.model || (!cfg.apiKey && !pv.noKey)) throw new Error('还没有配置 AI 模型，请先在「AI 模型配置」里填写并保存');
       }
+      let theme = String(b.theme || 'auto');
+      if (storyboard) {
+        if (isClassroom(storyboard)) theme = 'classroom';
+        else if (theme === 'classroom') theme = 'auto';
+      }
       const input = { title: String(b.title || '').slice(0, 30), lang: b.lang === 'python' ? 'python' : 'cpp', age: clampNum(b.age, 6, 18, 12), minutes: clampNum(b.minutes, 1, 8, 5),
-        characterId: String(b.characterId || 'xiaotuling'), voiceId: String(b.voiceId || 'robot'), theme: String(b.theme || 'auto'), problemUrl, hasImage: !!problemImage, hasText: !!problemText.trim(),
+        characterId: String(b.characterId || (theme === 'classroom' ? 'auto' : 'xiaotuling')), voiceId: String(b.voiceId || 'kid'), theme, problemUrl, hasImage: !!problemImage, hasText: !!problemText.trim(),
         source: b.demo ? 'demo' : (storyboard ? 'storyboard' : 'ai') };
       return send(res, 200, { job: jobView(P.createJob(input, { code, problemText, problemImage, storyboard }, cfg)) });
     }

@@ -124,6 +124,7 @@ function mouthLevel() {                                     // 0..1, smoothed ov
   return a / 3;
 }
 function drawChar(x, y, s, o = {}) {                        // (x,y): centre, picture fits a 220px box at s=1
+  if (CHAR.id === 'auto' && SB.hero) return Cast.draw(SB.hero,x,y,220*s,t,mouthLevel()>.27,o.wave);
   if (!CHAR_IMG) return;
   const iw = CHAR_IMG.naturalWidth, ih = CHAR_IMG.naturalHeight, k = 220 / Math.max(iw, ih), m = mouthLevel();
   const f = Math.min(TL.mouth.length - 1, Math.floor(t * TL.fps + 1e-6)), open = TL.mouth[f];

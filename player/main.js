@@ -140,6 +140,7 @@ function charPose() {
 function draw(tt) {
   t = tt;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H);
+  if (SB.theme === 'classroom') return Classroom.draw();
   drawBg();
   for (const sc of SCENES) {
     const alpha = Math.min(sc.first ? 1 : pr(sc.tin, .4), sc.last ? 1 : 1 - pr(sc.tout, .4));
@@ -154,9 +155,15 @@ function draw(tt) {
 
 window.init = async function (data) {
   SB = data.storyboard; TL = data.timeline; CHAR = data.character || {};
+  if (CHAR.id === 'auto' && SB.hero) CHAR.name = SB.hero.name;
+  ERR = []; CHAR_IMG = null;
   CODE = String(data.code || '').replace(/\t/g, '    ').replace(/\s+$/, '').split('\n');
   await document.fonts.ready;
   if (CHAR.src) { CHAR_IMG = new Image(); CHAR_IMG.src = CHAR.src; try { await CHAR_IMG.decode(); } catch (e) { CHAR_IMG = null; ERR.push('character image failed to load'); } }
+  if (SB.theme === 'classroom') {
+    await Classroom.load();
+    return { scenes: SB.scenes.length, errors: ERR };
+  }
   build();
   return { scenes: SCENES.length, errors: ERR };
 };
